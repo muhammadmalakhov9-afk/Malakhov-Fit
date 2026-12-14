@@ -504,13 +504,11 @@ export default function App() {
       fatPer100: Math.max(0, parseFloat(newRecFat) || 0),
       carbsPer100: Math.max(0, parseFloat(newRecCarb) || 0),
       ingredients: newRecIngredients
-        .split('
-')
+        .split(/\r?\n/)
         .map((s) => s.trim())
         .filter(Boolean),
       steps: newRecSteps
-        .split('
-')
+        .split(/\r?\n/)
         .map((s) => s.trim())
         .filter(Boolean),
     };
@@ -1290,9 +1288,7 @@ export default function App() {
               <textarea
                 className="text-input"
                 rows={3}
-                placeholder={'Куриная грудка — 150 г
-Рис басмати — 100 г
-Морковь — 40 г'}
+                placeholder={'Куриная грудка — 150 г\nРис басмати — 100 г\nМорковь — 40 г'}
                 value={newRecIngredients}
                 onChange={(e) => setNewRecIngredients(e.target.value)}
               />
@@ -1303,8 +1299,7 @@ export default function App() {
               <textarea
                 className="text-input"
                 rows={3}
-                placeholder={'Обжарь курицу с морковью 5 минут
-Добавь рис и воду, туши 15 минут'}
+                placeholder={'Обжарь курицу с морковью 5 минут\nДобавь рис и воду, туши 15 минут'}
                 value={newRecSteps}
                 onChange={(e) => setNewRecSteps(e.target.value)}
               />
