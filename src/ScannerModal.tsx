@@ -1,109 +1,113 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Html5Qrcode } from 'html5-qrcode';
-import { X, Camera, Keyboard, Search } from 'lucide-react';
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import { X, ScanLine, Keyboard, Camera } from 'lucide-react';
 
 interface ScannerModalProps {
-  isOpen: boolean;
-  onClose: () => void;
   onDetected: (barcode: string) => void;
+  onClose: () => void;
 }
 
-export const ScannerModal: React.FC<ScannerModalProps> = ({
-  isOpen,
-  onClose,
-  onDetected,
-}) => {
+export const ScannerModal: React.FC<ScannerModalProps> = ({ onDetected, onClose }) => {
   const [manualCode, setManualCode] = useState('');
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [isStarting, setIsStarting] = useState(false);
+  const [isStarting, setIsStarting] = useState(true);
   const scannerRef = useRef<Html5Qrcode | null>(null);
-  const isScannedRef = useRef(false);
+  const handledRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    let isMounted = true;
+    const elementId = 'qr-reader-region';
 
-    isScannedRef.current = false;
-    setCameraError(null);
-    setIsStarting(true);
-
-    const elementId = 'qr-reader-container';
-    let html5QrCode: Html5Qrcode | null = null;
-    let mounted = true;
-
-    const startScanner = async () => {
+    const startCamera = async () => {
       try {
-        await new Promise((r) => setTimeout(r, 150));
-        if (!mounted) return;
+        await new Promise((r) => setTimeout(r, 250));
+        if (!isMounted) return;
 
-        html5QrCode = new Html5Qrcode(elementId);
+        const html5QrCode = new Html5Qrcode(elementId, {
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128,
+          ],
+          verbose: false,
+        });
         scannerRef.current = html5QrCode;
 
-        await html5QrCode.start(
-          { facingMode: 'environment' },
-          {
-            fps: 10,
-            qrbox: { width: 250, height: 140 },
-            aspectRatio: 1.0,
+        const config = {
+          fps: 15,
+          qrbox: { width: 270, height: 150 },
+          aspectRatio: 1.5,
+          experimentalFeatures: {
+            useBarCodeDetectorIfSupported: true,
           },
-          (decodedText) => {
-            if (isScannedRef.current) return;
-            const digits = decodedText.replace(/\D/g, '');
-            if (digits.length >= 8) {
-              isScannedRef.current = true;
-              if (navigator.vibrate) {
-                navigator.vibrate(80);
-              }
-              stopScanner().finally(() => {
-                onDetected(digits);
-              });
-            }
-          },
-          () => {}
-        );
+        };
 
-        if (mounted) {
+        const onSuccess = (decodedText: string) => {
+          if (handledRef.current) return;
+          handledRef.current = true;
+          if (navigator.vibrate) {
+            navigator.vibrate(80);
+          }
+          html5QrCode
+            .stop()
+            .catch(() => {})
+            .finally(() => {
+              if (isMounted) onDetected(decodedText.trim());
+            });
+        };
+
+        try {
+          await html5QrCode.start(
+            { facingMode: 'environment' },
+            config,
+            onSuccess,
+            () => {}
+          );
+        } catch {
+          const cameras = await Html5Qrcode.getCameras();
+          if (cameras && cameras.length > 0) {
+            const backCam =
+              cameras.find((c) => /back|rear|environment|задн/i.test(c.label)) ||
+              cameras[cameras.length - 1];
+            await html5QrCode.start(backCam.id, config, onSuccess, () => {});
+          } else {
+            throw new Error('no_camera');
+          }
+        }
+
+        if (isMounted) {
           setIsStarting(false);
         }
-      } catch (err) {
-        if (mounted) {
+      } catch {
+        if (isMounted) {
           setIsStarting(false);
           setCameraError(
-            'Не удалось включить камеру. Разреши доступ к камере в Safari или введи цифры штрихкода ниже.'
+            'Не удалось включить камеру. Если ты открыл сайт в Частном доступе Safari или с экрана «Домой», разреши доступ к камере в Настройках iPhone → Safari → Камера, либо введи цифры штрихкода ниже.'
           );
         }
       }
     };
 
-    const stopScanner = async () => {
-      if (scannerRef.current) {
-        try {
-          if (scannerRef.current.isScanning) {
-            await scannerRef.current.stop();
-          }
-          scannerRef.current.clear();
-        } catch {
-          // Игнорируем ошибку остановки
-        }
-        scannerRef.current = null;
-      }
-    };
-
-    startScanner();
+    startCamera();
 
     return () => {
-      mounted = false;
-      stopScanner();
+      isMounted = false;
+      if (scannerRef.current) {
+        scannerRef.current
+          .stop()
+          .then(() => scannerRef.current?.clear())
+          .catch(() => {});
+      }
     };
-  }, [isOpen, onDetected]);
-
-  if (!isOpen) return null;
+  }, [onDetected]);
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const digits = manualCode.replace(/\D/g, '');
-    if (digits.length >= 4) {
-      onDetected(digits);
-      setManualCode('');
+    const cleaned = manualCode.replace(/\D/g, '');
+    if (cleaned.length >= 6) {
+      onDetected(cleaned);
     }
   };
 
@@ -112,7 +116,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div className="modal-title-wrap">
-            <Camera size={20} className="accent-icon" />
+            <ScanLine size={20} className="accent-icon" />
             <h3>Сканер штрихкода</h3>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Закрыть">
@@ -121,29 +125,34 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         </div>
 
         <div className="scanner-box">
-          <div id="qr-reader-container" className="qr-viewport" />
           {isStarting && !cameraError && (
-            <div className="scanner-status">Запуск камеры iPhone...</div>
+            <div className="scanner-status">
+              <Camera size={22} style={{ marginBottom: 6, color: 'var(--accent)' }} />
+              <div>Запуск камеры iPhone...</div>
+            </div>
           )}
-          {cameraError && (
+          {cameraError ? (
             <div className="scanner-error">{cameraError}</div>
+          ) : (
+            <div id="qr-reader-region" className="qr-viewport" />
           )}
           {!cameraError && !isStarting && (
-            <div className="scanner-hint">
-              Наведи камеру на штрихкод упаковки
-            </div>
+            <p className="scanner-hint">
+              Держи штрихкод в 15–20 см от камеры, чтобы фокус поймал полоски
+            </p>
           )}
         </div>
 
         <form onSubmit={handleManualSubmit} className="manual-barcode-form">
           <label className="input-label">
             <Keyboard size={15} />
-            <span>Или введи цифры штрихкода вручную:</span>
+            <span>Или введи цифры под штрихкодом:</span>
           </label>
           <div className="barcode-input-row">
             <input
-              type="tel"
+              type="text"
               inputMode="numeric"
+              pattern="[0-9]*"
               placeholder="Например: 4607025392408"
               value={manualCode}
               onChange={(e) => setManualCode(e.target.value)}
@@ -152,10 +161,9 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
             <button
               type="submit"
               className="primary-btn compact-btn"
-              disabled={manualCode.replace(/\D/g, '').length < 4}
+              disabled={manualCode.replace(/\D/g, '').length < 6}
             >
-              <Search size={18} />
-              <span>Найти</span>
+              Найти
             </button>
           </div>
         </form>
