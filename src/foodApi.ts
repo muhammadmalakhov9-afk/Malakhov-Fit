@@ -32,7 +32,7 @@ export const BUILTIN_PRODUCTS: ProductItem[] = [
   { id: 'egg_fried', name: 'Яичница-глазунья (жареная)', brand: 'База блюд', calories: 196, protein: 13.6, fat: 14.8, carbs: 0.8, pieceWeight: 60 },
   { id: 'egg_omelet', name: 'Омлет с молоком (жареный)', brand: 'База блюд', calories: 165, protein: 10.5, fat: 12.6, carbs: 2.1, pieceWeight: 120 },
 
-  // Молочные продукты (сметана, творог, молоко, кефир, сыр, йогурт)
+  // Молочные продукты (сметана, творог, молоко, кефир, сыр, йогурт, ряженка, сливки)
   { id: 'smetana_10', name: 'Сметана 10%', brand: 'База продуктов', calories: 119, protein: 3.0, fat: 10.0, carbs: 4.2, tbspWeight: 20 },
   { id: 'smetana_15', name: 'Сметана 15%', brand: 'База продуктов', calories: 162, protein: 2.6, fat: 15.0, carbs: 3.6, tbspWeight: 20 },
   { id: 'smetana_20', name: 'Сметана 20%', brand: 'База продуктов', calories: 206, protein: 2.5, fat: 20.0, carbs: 3.4, tbspWeight: 20 },
@@ -45,6 +45,9 @@ export const BUILTIN_PRODUCTS: ProductItem[] = [
   { id: 'milk_32', name: 'Молоко 3.2%', brand: 'База продуктов', calories: 60, protein: 2.9, fat: 3.2, carbs: 4.7, tbspWeight: 15 },
   { id: 'kefir_1', name: 'Кефир 1%', brand: 'База продуктов', calories: 40, protein: 3.0, fat: 1.0, carbs: 4.0, tbspWeight: 15 },
   { id: 'kefir_25', name: 'Кефир 2.5%', brand: 'База продуктов', calories: 53, protein: 2.9, fat: 2.5, carbs: 4.0, tbspWeight: 15 },
+  { id: 'ryazhenka_4', name: 'Ряженка 4%', brand: 'База продуктов', calories: 67, protein: 2.8, fat: 4.0, carbs: 4.2, tbspWeight: 15 },
+  { id: 'cream_10', name: 'Сливки 10%', brand: 'База продуктов', calories: 118, protein: 2.7, fat: 10.0, carbs: 4.0, tbspWeight: 15 },
+  { id: 'cream_20', name: 'Сливки 20%', brand: 'База продуктов', calories: 205, protein: 2.5, fat: 20.0, carbs: 3.7, tbspWeight: 15 },
   { id: 'greek_yogurt', name: 'Йогурт греческий натуральный 2%', brand: 'База продуктов', calories: 66, protein: 8.0, fat: 2.0, carbs: 4.0, tbspWeight: 20 },
   { id: 'cheese_ross', name: 'Сыр Российский 50%', brand: 'База продуктов', calories: 363, protein: 24.1, fat: 29.5, carbs: 0.3, pieceWeight: 25 },
   { id: 'cheese_light', name: 'Сыр лёгкий 15-20%', brand: 'База продуктов', calories: 255, protein: 30.0, fat: 15.0, carbs: 0, pieceWeight: 25 },
@@ -200,20 +203,28 @@ export async function fetchProductByBarcode(barcode: string): Promise<ProductIte
   const clean = barcode.replace(/\D/g, '');
   if (!clean) return null;
 
-  try {
-    const url = `https://world.openfoodfacts.org/api/v2/product/${clean}.json?fields=code,product_name,product_name_ru,brands,nutriments`;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 9000);
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeout);
-    if (!res.ok) return null;
+  const endpoints = [
+    `https://world.openfoodfacts.org/api/v2/product/${clean}.json?fields=code,product_name,product_name_ru,brands,nutriments`,
+    `https://ru.openfoodfacts.org/api/v2/product/${clean}.json?fields=code,product_name,product_name_ru,brands,nutriments`,
+    `https://world.openfoodfacts.net/api/v2/product/${clean}.json?fields=code,product_name,product_name_ru,brands,nutriments`,
+  ];
 
-    const data = await res.json();
-    if (data?.status === 1 && data?.product) {
-      return mapOffProduct({ ...data.product, code: clean });
+  for (const url of endpoints) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 9000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) continue;
+
+      const data = await res.json();
+      if (data?.status === 1 && data?.product) {
+        const mapped = mapOffProduct({ ...data.product, code: clean });
+        if (mapped) return mapped;
+      }
+    } catch {
+      // Переходим к резервному зеркалу
     }
-  } catch {
-    return null;
   }
 
   return null;
